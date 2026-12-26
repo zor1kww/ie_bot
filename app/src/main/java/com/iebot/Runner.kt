@@ -182,6 +182,22 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         return false
     }
 
+    /** Нажимает стрелку в окне «Введите текст» и проверяет, что окно закрылось. */
+    private fun submitInput(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        for (attempt in 0..3) {
+            if (stopFlag) return false
+            val bmp = svc.shotHidden() ?: return true
+            val arrow = Detect.inputArrow(bmp)
+            bmp.recycle()
+            if (arrow == null) return true
+            if (attempt == 3) break
+            svc.dispatchOps(listOf<Op>(Op.Tap(arrow.x, arrow.y)), tapMs(), 0L)
+            nap(dialogMs() * 2)
+        }
+        return false
+    }
+
     private fun selectColor(s: Swatch) {
         if (stopFlag) return
         if (s.kind == 0) {
@@ -209,6 +225,10 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 return
             }
             nap(dialogMs() * 2)
+            if (!submitInput()) {
+                fail("Код напечатан, но окно ввода не закрылось")
+                return
+            }
         } else if (s.kind == 1) {
             tapRef(Geo.gridCx(s.j), Geo.gridCy(s.i))
         } else {

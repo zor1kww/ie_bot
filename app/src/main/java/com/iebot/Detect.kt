@@ -10,6 +10,38 @@ object Detect {
     const val CHECK1 = 0xF7F3F7
     const val CHECK2 = 0xDEDFEF
 
+    /**
+     * Окно игры «Введите текст» (поле с ярко-синей рамкой). Возвращает центр стрелки отправки
+     * или null, если окна на экране нет.
+     */
+    fun inputArrow(bmp: Bitmap): P? {
+        val w = bmp.width
+        val row = IntArray(w)
+        var top = -1
+        var bottom = -1
+        var right = -1
+        for (y in 0 until bmp.height) {
+            bmp.getPixels(row, 0, w, 0, y, w, 1)
+            var cnt = 0
+            var last = -1
+            for (x in 0 until w) {
+                val p = row[x]
+                if (abs(((p shr 16) and 255) - 0) + abs(((p shr 8) and 255) - 153) + abs((p and 255) - 255) <= 24) {
+                    cnt++
+                    last = x
+                }
+            }
+            if (cnt > w * 0.4) {
+                if (top < 0) top = y
+                bottom = y
+                right = max(right, last)
+            }
+        }
+        val h = bottom - top
+        if (top < 0 || h < 30) return null
+        return P(right - h * 0.55f, (top + bottom) / 2f)
+    }
+
     fun canvas(bmp: Bitmap): Calib? {
         val w = bmp.width
         val h = bmp.height
