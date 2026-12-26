@@ -196,7 +196,15 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             tapRef(Geo.HEX_X, Geo.HEX_Y)
             nap(dialogMs() * 2)
             val hex = "#%06X".format(s.rgb)
-            if (!svc.typeHex(hex)) {
+            var typed = svc.typeHex(hex)
+            var attempt = 0
+            while (!typed && attempt < 2 && !stopFlag) {
+                attempt++
+                tapRef(Geo.HEX_X, Geo.HEX_Y)
+                nap(dialogMs() * 3)
+                typed = svc.typeHex(hex)
+            }
+            if (!typed) {
                 fail("Не смог ввести $hex. Выбери клавиатуру IE-бот")
                 return
             }

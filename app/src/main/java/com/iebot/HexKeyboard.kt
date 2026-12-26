@@ -39,7 +39,7 @@ class HexKeyboard : InputMethodService() {
 
     /** Стирает старое значение, печатает новое и подтверждает. Только из главного потока. */
     fun type(text: String): Boolean {
-        if (!isInputViewShown) return false
+        // клавиатура может быть скрыта после прошлого ввода, но связь с полем остаётся
         val ic = currentInputConnection ?: return false
         sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_END)
         repeat(10) { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
