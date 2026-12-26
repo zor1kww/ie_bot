@@ -101,7 +101,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         done = 0
         baseDone = 0
         t0 = System.currentTimeMillis()
-        ui.status("Рисую…")
+        ui.status("Рисую (${Speeds.names[st.speed]})…")
         ui.progress(0, "0%")
 
         tapRef(Geo.brushX[0], Geo.BRUSH_Y)
@@ -204,13 +204,17 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             tapRef(Geo.palX[s.j], Geo.palY[s.i])
             return
         }
+        val name = "#%06X".format(s.rgb)
+        ui.status("Цвет $name: открываю окно…")
         if (!openColorDialog()) {
             fail("Окно «Пользовательский цвет» не открылось")
             return
         }
         if (s.kind == 3) {
+            ui.status("Цвет $name: нажимаю на поле кода…")
             tapRef(Geo.HEX_X, Geo.HEX_Y)
             nap(dialogMs() * 2)
+            ui.status("Цвет $name: ввожу код…")
             val hex = "#%06X".format(s.rgb)
             var typed = svc.typeHex(hex)
             var attempt = 0
@@ -225,6 +229,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 return
             }
             nap(dialogMs() * 2)
+            ui.status("Цвет $name: отправляю…")
             if (!submitInput()) {
                 fail("Код напечатан, но окно ввода не закрылось")
                 return
@@ -237,6 +242,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         nap(gapMs())
         tapRef(Geo.DLG_DONE_X, Geo.DLG_DONE_Y)
         nap(dialogMs())
+        ui.status("Рисую (${Speeds.names[st.speed]})…")
     }
 
     /** Рисует клетки одного цвета: подряд идущие в строке — одним свайпом, остальные — тапами. */
@@ -317,7 +323,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 finish(false)
                 return
             }
-            if (rate > 0.12) mult *= 1.5
+            mult = max(mult * 1.3, 1.5)
             ui.status("Дорисовываю ${miss.size}…$note")
             repair(miss, sw)
         }

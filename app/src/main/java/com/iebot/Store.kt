@@ -5,8 +5,8 @@ import java.io.File
 
 object Speeds {
     // индекс: 0 = безопасно, 1 = обычно, 2 = быстро
-    val tapMs = longArrayOf(60, 40, 25)
-    val gapMs = longArrayOf(110, 70, 40)
+    val tapMs = longArrayOf(70, 55, 45)
+    val gapMs = longArrayOf(200, 80, 30)
     val pauseMs = longArrayOf(160, 90, 45)
     val dialogMs = longArrayOf(500, 320, 220)
     val cellMs = longArrayOf(55, 38, 26)
