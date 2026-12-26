@@ -21,6 +21,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
     private var baseDone = 0
     private var t0 = 0L
     private var lastUi = 0L
+    private var hexChecked = false
 
     private fun tapMs() = (Speeds.tapMs[st.speed] * mult).toLong()
     private fun gapMs() = (Speeds.gapMs[st.speed] * mult).toLong()
@@ -58,9 +59,10 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             return
         }
         n = st.size
-        val plan = Quant.plan(Quant.resample(bmp, n, st.fit), n, st.maxColors)
+        val plan = Quant.planFor(Quant.resample(bmp, n, st.fit), n, st)
         expected = plan.cells.copyOf()
-        val sw = Pal.swatches
+        val sw = plan.swatches
+        hexChecked = false
 
         val counts = HashMap<Int, Int>()
         for (v in plan.cells) if (v >= 0) counts[v] = (counts[v] ?: 0) + 1
@@ -123,6 +125,14 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             val list = ArrayList<Int>()
             for (i in plan.cells.indices) if (plan.cells[i] == id) list.add(i)
             paint(list, st.lines, true)
+            // после первого HEX-цвета убеждаемся, что код действительно ввёлся
+            if (sw[id].kind == 3 && !hexChecked && !stopFlag && Build.VERSION.SDK_INT >= 30) {
+                hexChecked = true
+                if (!hexWorked(list[0], sw[id].rgb)) {
+                    ui.status("HEX не ввёлся. Выбери клавиатуру IE-бот или выключи «Точные цвета»")
+                    return
+                }
+            }
         }
         if (stopFlag) {
             ui.status("Остановлено")
@@ -153,7 +163,17 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         }
         tapRef(Geo.RAINBOW_X, Geo.RAINBOW_Y)
         nap(dialogMs())
-        if (s.kind == 1) {
+        if (s.kind == 3) {
+            tapRef(Geo.HEX_X, Geo.HEX_Y)
+            nap(dialogMs() * 2)
+            val hex = "#%06X".format(s.rgb)
+            if (!svc.typeHex(hex)) {
+                ui.status("Не смог ввести $hex. Выбери клавиатуру IE-бот")
+                stopFlag = true
+                return
+            }
+            nap(dialogMs() * 2)
+        } else if (s.kind == 1) {
             tapRef(Geo.gridCx(s.j), Geo.gridCy(s.i))
         } else {
             tapRef(Geo.grayX[s.j], Geo.GRAY_Y)
@@ -300,6 +320,15 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         return ((r / k) shl 16) or ((g / k) shl 8) or (b / k)
     }
 
+    private fun hexWorked(idx: Int, rgb: Int): Boolean {
+        nap(400)
+        val bmp = svc.shotHidden() ?: return true
+        val q = cal.cell(n, idx % n, idx / n)
+        val got = sample(bmp, q.x, q.y)
+        bmp.recycle()
+        return l1(got, rgb) <= 45
+    }
+
     private fun findMisses(bmp: Bitmap, sw: List<Swatch>): List<Int> {
         val cand = ArrayList<Int>()
         val idOf = HashMap<Int, Int>()
@@ -365,7 +394,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
     companion object {
         /** Грубая оценка времени рисования в секундах. */
         fun estimateSec(plan: Quant.Plan, st: Store): Int {
-            val sw = Pal.swatches
+            val sw = plan.swatches
             val sp = st.speed
             val per = (Speeds.tapMs[sp] + Speeds.gapMs[sp]).toDouble()
             var cells = 0
@@ -377,10 +406,15 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 }
             }
             var dialog = 0
-            for (c in colors) if (sw[c].kind != 0) dialog++
+            var typed = 0
+            for (c in colors) {
+                if (sw[c].kind != 0) dialog++
+                if (sw[c].kind == 3) typed++
+            }
             val ms = cells * per +
                 colors.size * 2 * per +
                 dialog * (3 * per + 2.0 * Speeds.dialogMs[sp]) +
+                typed * 4.0 * Speeds.dialogMs[sp] +
                 cells / 10.0 * Speeds.pauseMs[sp]
             return (ms / 1000).toInt() + 13
         }

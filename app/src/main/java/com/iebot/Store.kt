@@ -45,6 +45,11 @@ class Store(ctx: Context) {
         get() = sp.getBoolean("bucket", true)
         set(v) { sp.edit().putBoolean("bucket", v).apply() }
 
+    /** true = точные цвета картинки, вводятся HEX-кодом */
+    var hex: Boolean
+        get() = sp.getBoolean("hex", false)
+        set(v) { sp.edit().putBoolean("hex", v).apply() }
+
     var pressDone: Boolean
         get() = sp.getBoolean("done", false)
         set(v) { sp.edit().putBoolean("done", v).apply() }

@@ -46,6 +46,9 @@ object Geo {
     const val DLG_DONE_X = 1034f
     const val DLG_DONE_Y = 625f
 
+    const val HEX_X = 1160f
+    const val HEX_Y = 556f
+
     fun gridCx(col: Int) = GRID_X0 + (col + 0.5f) * GRID_CW
     fun gridCy(row: Int) = GRID_Y0 + (row + 0.5f) * GRID_CH
 }

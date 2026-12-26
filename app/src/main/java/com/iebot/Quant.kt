@@ -9,7 +9,7 @@ import kotlin.math.min
 object Quant {
 
     /** cells[i] = номер цвета в Pal.swatches или -1 (прозрачная клетка). */
-    class Plan(val n: Int, val cells: IntArray)
+    class Plan(val n: Int, val cells: IntArray, val swatches: List<Swatch>)
 
     /**
      * Уменьшает картинку до n x n усреднением по площади.
@@ -95,6 +95,78 @@ object Quant {
         return best
     }
 
+    /** Точные цвета: k-средних в Lab до maxColors; совпавшие с палитрой берутся из неё (это быстрее). */
+    fun planHex(px: IntArray, n: Int, maxColors: Int): Plan {
+        val total = n * n
+        val cells = IntArray(total) { -1 }
+        val idx = (0 until total).filter { (px[it] ushr 24) >= 128 }
+        if (idx.isEmpty()) return Plan(n, cells, emptyList())
+        val labs = idx.map { Lab.from(px[it] and 0xFFFFFF) }
+
+        val centers = ArrayList<FloatArray>()
+        centers.add(labs[0])
+        val far = FloatArray(labs.size) { Lab.dist2(labs[it], labs[0]) }
+        while (centers.size < max(1, maxColors)) {
+            var best = 0
+            for (i in far.indices) if (far[i] > far[best]) best = i
+            if (far[best] < 1f) break
+            centers.add(labs[best])
+            for (i in far.indices) far[i] = min(far[i], Lab.dist2(labs[i], labs[best]))
+        }
+
+        val owner = IntArray(labs.size)
+        for (iter in 0 until 12) {
+            for (i in labs.indices) {
+                var best = 0
+                for (k in centers.indices) {
+                    if (Lab.dist2(labs[i], centers[k]) < Lab.dist2(labs[i], centers[best])) best = k
+                }
+                owner[i] = best
+            }
+            for (k in centers.indices) {
+                val sum = FloatArray(3)
+                var c = 0
+                for (i in labs.indices) {
+                    if (owner[i] != k) continue
+                    for (d in 0..2) sum[d] += labs[i][d]
+                    c++
+                }
+                if (c > 0) centers[k] = FloatArray(3) { sum[it] / c }
+            }
+        }
+
+        val presets = Pal.swatches.filter { it.kind == 0 }
+        val out = ArrayList<Swatch>()
+        val idOf = HashMap<Int, Int>()
+        for (k in centers.indices) {
+            var r = 0
+            var g = 0
+            var b = 0
+            var c = 0
+            for (i in labs.indices) {
+                if (owner[i] != k) continue
+                val p = px[idx[i]]
+                r += (p shr 16) and 255
+                g += (p shr 8) and 255
+                b += p and 255
+                c++
+            }
+            if (c == 0) continue
+            val rgb = ((r / c) shl 16) or ((g / c) shl 8) or (b / c)
+            val lab = Lab.from(rgb)
+            val sw = presets.firstOrNull { Lab.dist2(it.lab, lab) < 4f } ?: Swatch(rgb, 3, 0, 0)
+            val id = idOf.getOrPut(sw.rgb) {
+                out.add(sw)
+                out.size - 1
+            }
+            for (i in labs.indices) if (owner[i] == k) cells[idx[i]] = id
+        }
+        return Plan(n, cells, out)
+    }
+
+    fun planFor(px: IntArray, n: Int, st: Store): Plan =
+        if (st.hex) planHex(px, n, st.maxColors) else plan(px, n, st.maxColors)
+
     /** Подбирает ближайшие игровые цвета и оставляет не больше maxColors разных. */
     fun plan(px: IntArray, n: Int, maxColors: Int): Plan {
         val sw = Pal.swatches
@@ -138,6 +210,6 @@ object Quant {
                 count[best] = (count[best] ?: 0) + 1
             }
         }
-        return Plan(n, cells)
+        return Plan(n, cells, sw)
     }
 }

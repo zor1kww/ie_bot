@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ImageView
@@ -161,6 +162,18 @@ class MainActivity : Activity() {
         })
         col.addView(sb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        col.addView(check("Точные цвета (HEX)", st.hex) {
+            st.hex = it
+            refreshPreview()
+        })
+        col.addView(label("Если бот напишет, что не смог ввести HEX: включи клавиатуру IE-бот и выбери её на время рисования.", 12f))
+        col.addView(button("Включить клавиатуру IE-бот") {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        })
+        col.addView(button("Выбрать клавиатуру") {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        })
+
         col.addView(label("Скорость", 14f))
         col.addView(radio(Speeds.names, st.speed) {
             st.speed = it
@@ -203,8 +216,8 @@ class MainActivity : Activity() {
             return
         }
         val n = st.size
-        val plan = Quant.plan(Quant.resample(s, n, st.fit), n, st.maxColors)
-        val sw = Pal.swatches
+        val plan = Quant.planFor(Quant.resample(s, n, st.fit), n, st)
+        val sw = plan.swatches
         val px = IntArray(n * n)
         val used = HashSet<Int>()
         for (i in px.indices) {

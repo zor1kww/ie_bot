@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
@@ -15,6 +16,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -315,6 +317,31 @@ class BotService : AccessibilityService() {
             }
         }
         return false
+    }
+
+    // ---------------------------------------------------------------- ввод HEX
+
+    /** Сначала пишет прямо в поле ввода, если это настоящий EditText, иначе через клавиатуру IE-бот. */
+    fun typeHex(hex: String): Boolean {
+        val node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (node != null && node.isEditable) {
+            val args = Bundle()
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, hex)
+            if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                }
+                return true
+            }
+        }
+        val latch = CountDownLatch(1)
+        val ok = AtomicBoolean(false)
+        main.post {
+            ok.set(HexKeyboard.instance?.type(hex) == true)
+            latch.countDown()
+        }
+        latch.await(2, TimeUnit.SECONDS)
+        return ok.get()
     }
 
     // ---------------------------------------------------------------- скриншот
