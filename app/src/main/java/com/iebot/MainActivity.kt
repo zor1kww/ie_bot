@@ -174,6 +174,11 @@ class MainActivity : Activity() {
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
         })
 
+        col.addView(check("Белый фон сделать прозрачным", st.noWhite) {
+            st.noWhite = it
+            refreshPreview()
+        })
+
         col.addView(label("Скорость", 14f))
         col.addView(radio(Speeds.names, st.speed) {
             st.speed = it

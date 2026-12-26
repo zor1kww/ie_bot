@@ -50,6 +50,11 @@ class Store(ctx: Context) {
         get() = sp.getBoolean("hex", false)
         set(v) { sp.edit().putBoolean("hex", v).apply() }
 
+    /** true = белый фон по краям картинки считается прозрачным */
+    var noWhite: Boolean
+        get() = sp.getBoolean("nowhite", true)
+        set(v) { sp.edit().putBoolean("nowhite", v).apply() }
+
     var pressDone: Boolean
         get() = sp.getBoolean("done", false)
         set(v) { sp.edit().putBoolean("done", v).apply() }

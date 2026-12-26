@@ -266,13 +266,13 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         }
         var k = 0
         while (k < ops.size && !stopFlag) {
-            val e = min(k + 10, ops.size)
+            val e = k + 1
             svc.dispatchOps(ops.subList(k, e), tapMs(), gapMs())
             if (count) {
                 for (m in k until e) done += cnt[m]
                 report(false)
             }
-            nap(pauseMs())
+            nap(gapMs())
             k = e
         }
     }
@@ -301,8 +301,10 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 return
             }
             val rate = miss.size.toDouble() / (n * n)
-            if (pass == 0 && rate > 0.5) {
-                ui.status("Не совпало ${miss.size} из ${n * n}. Проверь калибровку и размер поля (16/32)")
+            // ни одна нарисованная клетка не совпала — скорее всего сбита калибровка
+            val drawn = expected.count { it >= 0 }
+            if (pass == 0 && miss.count { expected[it] >= 0 } >= drawn * 9 / 10) {
+                ui.status("Рисунок не появился на поле. Проверь калибровку и размер (16/32)")
                 return
             }
             var note = ""
@@ -471,7 +473,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 colors.size * 2 * per +
                 dialog * (3 * per + 2.0 * Speeds.dialogMs[sp]) +
                 typed * 4.0 * Speeds.dialogMs[sp] +
-                cells / 10.0 * Speeds.pauseMs[sp]
+                cells * Speeds.gapMs[sp].toDouble()
             return (ms / 1000).toInt() + 13
         }
     }

@@ -164,8 +164,38 @@ object Quant {
         return Plan(n, cells, out)
     }
 
-    fun planFor(px: IntArray, n: Int, st: Store): Plan =
-        if (st.hex) planHex(px, n, st.maxColors) else plan(px, n, st.maxColors)
+    /** Делает прозрачным белый фон, соприкасающийся с краем (белое внутри рисунка остаётся). */
+    private fun dropWhite(px: IntArray, n: Int): IntArray {
+        val out = px.copyOf()
+        val seen = BooleanArray(n * n)
+        val stack = ArrayList<Int>()
+        for (i in 0 until n) {
+            stack.add(i)
+            stack.add((n - 1) * n + i)
+            stack.add(i * n)
+            stack.add(i * n + n - 1)
+        }
+        while (stack.isNotEmpty()) {
+            val c = stack.removeAt(stack.size - 1)
+            if (seen[c]) continue
+            seen[c] = true
+            val p = out[c]
+            val clear = (p ushr 24) < 128
+            val white = ((p shr 16) and 255) >= 242 && ((p shr 8) and 255) >= 242 && (p and 255) >= 242
+            if (!clear && !white) continue
+            out[c] = 0
+            if (c % n > 0) stack.add(c - 1)
+            if (c % n < n - 1) stack.add(c + 1)
+            if (c >= n) stack.add(c - n)
+            if (c < n * (n - 1)) stack.add(c + n)
+        }
+        return out
+    }
+
+    fun planFor(src: IntArray, n: Int, st: Store): Plan {
+        val px = if (st.noWhite) dropWhite(src, n) else src
+        return if (st.hex) planHex(px, n, st.maxColors) else plan(px, n, st.maxColors)
+    }
 
     /** Подбирает ближайшие игровые цвета и оставляет не больше maxColors разных. */
     fun plan(px: IntArray, n: Int, maxColors: Int): Plan {
