@@ -22,6 +22,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
     private var t0 = 0L
     private var lastUi = 0L
     private var hexChecked = false
+    private var failure: String? = null
 
     private fun tapMs() = (Speeds.tapMs[st.speed] * mult).toLong()
     private fun gapMs() = (Speeds.gapMs[st.speed] * mult).toLong()
@@ -63,6 +64,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         expected = plan.cells.copyOf()
         val sw = plan.swatches
         hexChecked = false
+        failure = null
 
         val counts = HashMap<Int, Int>()
         for (v in plan.cells) if (v >= 0) counts[v] = (counts[v] ?: 0) + 1
@@ -135,7 +137,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             }
         }
         if (stopFlag) {
-            ui.status("Остановлено")
+            ui.status(failure ?: "Остановлено")
             return
         }
 
@@ -155,21 +157,47 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         nap(gapMs())
     }
 
+    private fun fail(msg: String) {
+        failure = msg
+        stopFlag = true
+        ui.status(msg)
+    }
+
+    /** Открывает окно цвета и по скриншоту убеждается, что оно открылось (до 3 попыток). */
+    private fun openColorDialog(): Boolean {
+        for (attempt in 0..2) {
+            tapRef(Geo.RAINBOW_X, Geo.RAINBOW_Y)
+            nap(dialogMs() + attempt * 600L)
+            if (stopFlag) return false
+            if (Build.VERSION.SDK_INT < 30) return true
+            val bmp = svc.shotHidden() ?: return true
+            var hits = 0
+            for (p in Geo.dialogProbes) {
+                val q = cal.pt(p.x, p.y)
+                if (l1(sample(bmp, q.x, q.y), Geo.DIALOG_BG) <= 45) hits++
+            }
+            bmp.recycle()
+            if (hits >= 2) return true
+        }
+        return false
+    }
+
     private fun selectColor(s: Swatch) {
         if (stopFlag) return
         if (s.kind == 0) {
             tapRef(Geo.palX[s.j], Geo.palY[s.i])
             return
         }
-        tapRef(Geo.RAINBOW_X, Geo.RAINBOW_Y)
-        nap(dialogMs())
+        if (!openColorDialog()) {
+            fail("Окно «Пользовательский цвет» не открылось")
+            return
+        }
         if (s.kind == 3) {
             tapRef(Geo.HEX_X, Geo.HEX_Y)
             nap(dialogMs() * 2)
             val hex = "#%06X".format(s.rgb)
             if (!svc.typeHex(hex)) {
-                ui.status("Не смог ввести $hex. Выбери клавиатуру IE-бот")
-                stopFlag = true
+                fail("Не смог ввести $hex. Выбери клавиатуру IE-бот")
                 return
             }
             nap(dialogMs() * 2)

@@ -46,6 +46,10 @@ object Geo {
     const val DLG_DONE_X = 1034f
     const val DLG_DONE_Y = 625f
 
+    // точки фона окна «Пользовательский цвет», по ним проверяется, что оно открыто
+    const val DIALOG_BG = 0x4A5A84
+    val dialogProbes = arrayOf(P(1000f, 195f), P(1190f, 195f), P(837f, 556f))
+
     const val HEX_X = 1160f
     const val HEX_Y = 556f
 
