@@ -21,7 +21,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 sealed class Op {
     class Tap(val x: Float, val y: Float) : Op()
@@ -188,27 +187,19 @@ class BotService : AccessibilityService() {
     /** Блокирующий вызов: нужен рабочий поток. */
     fun findCalib(): Calib? {
         val key = screenKey()
-        val stored = store.calib(key)
-        var detected: Calib? = null
+        // сохранённую калибровку не трогаем: на закрашенном поле автопоиск ошибается на 1-2 клетки
+        store.calib(key)?.let { return it }
+        var found: Calib? = null
         if (Build.VERSION.SDK_INT >= 30) {
             val b = shotHidden()
             if (b != null) {
-                detected = Detect.canvas(b)
+                found = Detect.canvas(b)
                 b.recycle()
             }
         }
-        val use: Calib? = if (detected != null && stored != null) {
-            if (abs(detected.size - stored.size) / stored.size > 0.06f) stored else detected
-        } else {
-            detected ?: stored
-        }
-        if (use != null) {
-            store.setCalib(key, use)
-            return use
-        }
-        val m = manualCalib()
-        if (m != null) store.setCalib(key, m)
-        return m
+        if (found == null) found = manualCalib()
+        if (found != null) store.setCalib(key, found)
+        return found
     }
 
     private fun manualCalib(): Calib? {

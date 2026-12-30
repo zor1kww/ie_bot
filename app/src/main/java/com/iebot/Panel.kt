@@ -247,6 +247,23 @@ class Panel(private val svc: BotService) {
         }
     }
 
+    /** Отодвигает панель левее поля рисования, чтобы она не перехватывала нажатия. */
+    fun keepLeftOf(limit: Float) {
+        main.post {
+            val v = root ?: return@post
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val over = loc[0] + v.width + dp(4) - limit.toInt()
+            if (over > 0) {
+                lp.x -= over
+                try {
+                    wm.updateViewLayout(v, lp)
+                } catch (e: Exception) {
+                }
+            }
+        }
+    }
+
     fun setRunning(v: Boolean) {
         main.post {
             running = v

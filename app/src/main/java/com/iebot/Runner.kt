@@ -21,7 +21,6 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
     private var baseDone = 0
     private var t0 = 0L
     private var lastUi = 0L
-    private var hexChecked = false
     private var failure: String? = null
 
     private fun tapMs() = (Speeds.tapMs[st.speed] * mult).toLong()
@@ -63,7 +62,6 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         val plan = Quant.planFor(Quant.resample(bmp, n, st.fit), n, st)
         expected = plan.cells.copyOf()
         val sw = plan.swatches
-        hexChecked = false
         failure = null
 
         val counts = HashMap<Int, Int>()
@@ -82,6 +80,8 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             return
         }
         cal = c
+        ui.keepLeftOf(c.x0)
+        nap(400)
 
         // самый частый цвет заливаем ведром, если на картинке нет прозрачных клеток
         var bucketId = -1
@@ -107,6 +107,10 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         tapRef(Geo.brushX[0], Geo.BRUSH_Y)
         if (bucketId >= 0 && !stopFlag) {
             selectColor(sw[bucketId])
+            if (stopFlag) {
+                ui.status(failure ?: "Остановлено")
+                return
+            }
             tapRef(Geo.BUCKET_X, Geo.BUCKET_Y)
             val q = cal.cell(n, n / 2, n / 2)
             svc.dispatchOps(listOf<Op>(Op.Tap(q.x, q.y)), tapMs(), 0L)
@@ -124,17 +128,10 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         for (id in order) {
             if (stopFlag) break
             selectColor(sw[id])
+            if (stopFlag) break
             val list = ArrayList<Int>()
             for (i in plan.cells.indices) if (plan.cells[i] == id) list.add(i)
-            paint(list, st.lines, true)
-            // после первого HEX-цвета убеждаемся, что код действительно ввёлся
-            if (sw[id].kind == 3 && !hexChecked && !stopFlag && Build.VERSION.SDK_INT >= 30) {
-                hexChecked = true
-                if (!hexWorked(list[0], sw[id].rgb)) {
-                    ui.status("HEX не ввёлся. Выбери клавиатуру IE-бот или выключи «Точные цвета»")
-                    return
-                }
-            }
+            paint(list, st.lines && n == 16, true)
         }
         if (stopFlag) {
             ui.status(failure ?: "Остановлено")
@@ -163,25 +160,6 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         ui.status(msg)
     }
 
-    /** Открывает окно цвета и по скриншоту убеждается, что оно открылось (до 3 попыток). */
-    private fun openColorDialog(): Boolean {
-        for (attempt in 0..2) {
-            tapRef(Geo.RAINBOW_X, Geo.RAINBOW_Y)
-            nap(dialogMs() + attempt * 600L)
-            if (stopFlag) return false
-            if (Build.VERSION.SDK_INT < 30) return true
-            val bmp = svc.shotHidden() ?: return true
-            var hits = 0
-            for (p in Geo.dialogProbes) {
-                val q = cal.pt(p.x, p.y)
-                if (l1(sample(bmp, q.x, q.y), Geo.DIALOG_BG) <= 45) hits++
-            }
-            bmp.recycle()
-            if (hits >= 2) return true
-        }
-        return false
-    }
-
     /** Нажимает стрелку в окне «Введите текст» и проверяет, что окно закрылось. */
     private fun submitInput(): Boolean {
         if (Build.VERSION.SDK_INT < 30) return true
@@ -198,51 +176,82 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         return false
     }
 
+    /** true, если на снимке открыто окно «Пользовательский цвет». */
+    private fun dialogVisible(bmp: Bitmap): Boolean {
+        var hits = 0
+        for (p in Geo.dialogProbes) {
+            val q = cal.pt(p.x, p.y)
+            if (l1(sample(bmp, q.x, q.y), Geo.DIALOG_BG) <= 45) hits++
+        }
+        return hits >= 2
+    }
+
+    /** Закрывает окно ввода и окно цвета, если они остались открытыми. */
+    private fun closeWindows(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        for (attempt in 0..4) {
+            val bmp = svc.shotHidden() ?: return true
+            val arrow = Detect.inputArrow(bmp)
+            val dialog = arrow == null && dialogVisible(bmp)
+            bmp.recycle()
+            if (arrow == null && !dialog) return true
+            if (stopFlag || attempt == 4) break
+            if (arrow != null) {
+                svc.dispatchOps(listOf<Op>(Op.Tap(arrow.x, arrow.y)), tapMs(), 0L)
+            } else {
+                tapRef(Geo.DLG_DONE_X, Geo.DLG_DONE_Y)
+            }
+            nap(dialogMs() + attempt * 500L)
+        }
+        return false
+    }
+
+    /** Кружок большой кисти окрашен в текущий цвет — по нему проверяем выбор. */
+    private fun colorApplied(rgb: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        val bmp = svc.shotHidden() ?: return true
+        val q = cal.pt(Geo.brushX[2], Geo.BRUSH_Y)
+        val got = sample(bmp, q.x, q.y)
+        bmp.recycle()
+        return l1(got, rgb) <= 22
+    }
+
     private fun selectColor(s: Swatch) {
-        if (stopFlag) return
-        if (s.kind == 0) {
-            tapRef(Geo.palX[s.j], Geo.palY[s.i])
-            return
-        }
         val name = "#%06X".format(s.rgb)
-        ui.status("Цвет $name: открываю окно…")
-        if (!openColorDialog()) {
-            fail("Окно «Пользовательский цвет» не открылось")
-            return
-        }
-        if (s.kind == 3) {
-            ui.status("Цвет $name: нажимаю на поле кода…")
-            tapRef(Geo.HEX_X, Geo.HEX_Y)
-            nap(dialogMs() * 2)
-            ui.status("Цвет $name: ввожу код…")
-            val hex = "#%06X".format(s.rgb)
-            var typed = svc.typeHex(hex)
-            var attempt = 0
-            while (!typed && attempt < 2 && !stopFlag) {
-                attempt++
-                tapRef(Geo.HEX_X, Geo.HEX_Y)
-                nap(dialogMs() * 3)
-                typed = svc.typeHex(hex)
+        for (attempt in 0..3) {
+            if (stopFlag) return
+            val extra = attempt * 600L
+            if (!closeWindows()) continue
+            if (s.kind == 0) {
+                tapRef(Geo.palX[s.j], Geo.palY[s.i])
+                nap(extra + 200L)
+            } else {
+                ui.status("Цвет $name: открываю окно (попытка ${attempt + 1})…")
+                tapRef(Geo.RAINBOW_X, Geo.RAINBOW_Y)
+                nap(dialogMs() + extra)
+                if (s.kind == 3) {
+                    ui.status("Цвет $name: ввожу код…")
+                    tapRef(Geo.HEX_X, Geo.HEX_Y)
+                    nap(dialogMs() * 2 + extra)
+                    if (!svc.typeHex(name)) continue
+                    nap(dialogMs() * 2 + extra)
+                    ui.status("Цвет $name: отправляю…")
+                    if (!submitInput()) continue
+                } else if (s.kind == 1) {
+                    tapRef(Geo.gridCx(s.j), Geo.gridCy(s.i))
+                } else {
+                    tapRef(Geo.grayX[s.j], Geo.GRAY_Y)
+                }
+                nap(gapMs())
+                tapRef(Geo.DLG_DONE_X, Geo.DLG_DONE_Y)
+                nap(dialogMs() + extra)
             }
-            if (!typed) {
-                fail("Не смог ввести $hex. Выбери клавиатуру IE-бот")
+            if (closeWindows() && colorApplied(s.rgb)) {
+                ui.status("Рисую (${Speeds.names[st.speed]})…")
                 return
             }
-            nap(dialogMs() * 2)
-            ui.status("Цвет $name: отправляю…")
-            if (!submitInput()) {
-                fail("Код напечатан, но окно ввода не закрылось")
-                return
-            }
-        } else if (s.kind == 1) {
-            tapRef(Geo.gridCx(s.j), Geo.gridCy(s.i))
-        } else {
-            tapRef(Geo.grayX[s.j], Geo.GRAY_Y)
         }
-        nap(gapMs())
-        tapRef(Geo.DLG_DONE_X, Geo.DLG_DONE_Y)
-        nap(dialogMs())
-        ui.status("Рисую (${Speeds.names[st.speed]})…")
+        if (!stopFlag) fail("Не удалось выбрать цвет $name за 4 попытки")
     }
 
     /** Рисует клетки одного цвета: подряд идущие в строке — одним свайпом, остальные — тапами. */
@@ -286,12 +295,13 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
     // ---------------------------------------------------------------- проверка
 
     private fun verify(sw: List<Swatch>) {
-        for (pass in 0..3) {
+        for (pass in 0..6) {
             if (stopFlag) {
                 ui.status("Остановлено")
                 return
             }
-            ui.status(if (pass == 0) "Проверяю результат…" else "Проверка $pass/3…")
+            ui.status(if (pass == 0) "Проверяю результат…" else "Проверка $pass/6…")
+            closeWindows()
             nap(500)
             val bmp = svc.shotHidden()
             if (bmp == null) {
@@ -318,7 +328,7 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
                 st.lines = false
                 note = " Линии отключил."
             }
-            if (pass == 3) {
+            if (pass == 6) {
                 ui.status("Готово, но не совпало ${miss.size} клеток")
                 finish(false)
                 return
@@ -326,6 +336,10 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
             mult = max(mult * 1.3, 1.5)
             ui.status("Дорисовываю ${miss.size}…$note")
             repair(miss, sw)
+            if (stopFlag) {
+                ui.status(failure ?: "Остановлено")
+                return
+            }
         }
     }
 
@@ -384,47 +398,19 @@ class Runner(private val svc: BotService, private val st: Store, private val ui:
         return ((r / k) shl 16) or ((g / k) shl 8) or (b / k)
     }
 
-    private fun hexWorked(idx: Int, rgb: Int): Boolean {
-        nap(400)
-        val bmp = svc.shotHidden() ?: return true
-        val q = cal.cell(n, idx % n, idx / n)
-        val got = sample(bmp, q.x, q.y)
-        bmp.recycle()
-        return l1(got, rgb) <= 45
-    }
-
     private fun findMisses(bmp: Bitmap, sw: List<Swatch>): List<Int> {
-        val cand = ArrayList<Int>()
-        val idOf = HashMap<Int, Int>()
-        for (v in expected) {
-            if (v >= 0 && !idOf.containsKey(v)) {
-                idOf[v] = cand.size
-                cand.add(sw[v].rgb)
-            }
-        }
-        val ch1 = cand.size
-        cand.add(Detect.CHECK1)
-        val ch2 = cand.size
-        cand.add(Detect.CHECK2)
-
         val bad = ArrayList<Int>()
         for (idx in expected.indices) {
             val q = cal.cell(n, idx % n, idx / n)
             val rgb = sample(bmp, q.x, q.y)
-            var best = -1
-            var bd = Int.MAX_VALUE
-            for (k in cand.indices) {
-                val d = l1(rgb, cand[k])
-                if (d < bd) {
-                    bd = d
-                    best = k
-                }
-            }
+            val toChecker = min(l1(rgb, Detect.CHECK1), l1(rgb, Detect.CHECK2))
             val e = expected[idx]
             val ok = if (e >= 0) {
-                best == idOf[e] && bd <= 60
+                // игра слегка огрубляет цвета, поэтому допускаем небольшое отличие
+                val d = l1(rgb, sw[e].rgb)
+                d <= 22 && d <= toChecker
             } else {
-                (best == ch1 || best == ch2) && bd <= 60
+                toChecker <= 30
             }
             if (!ok) bad.add(idx)
         }

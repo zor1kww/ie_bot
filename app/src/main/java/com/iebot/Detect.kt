@@ -17,29 +17,38 @@ object Detect {
     fun inputArrow(bmp: Bitmap): P? {
         val w = bmp.width
         val row = IntArray(w)
-        var top = -1
-        var bottom = -1
+        // тонкие горизонтальные полосы цвета рамки; толстые (например, небо) не считаются
+        val bands = ArrayList<IntArray>() // верх, низ, правый край
+        var start = -1
         var right = -1
-        for (y in 0 until bmp.height) {
-            bmp.getPixels(row, 0, w, 0, y, w, 1)
+        for (y in 0..bmp.height) {
             var cnt = 0
             var last = -1
-            for (x in 0 until w) {
-                val p = row[x]
-                if (abs(((p shr 16) and 255) - 0) + abs(((p shr 8) and 255) - 153) + abs((p and 255) - 255) <= 24) {
-                    cnt++
-                    last = x
+            if (y < bmp.height) {
+                bmp.getPixels(row, 0, w, 0, y, w, 1)
+                for (x in 0 until w) {
+                    val p = row[x]
+                    if (abs((p shr 16) and 255) + abs(((p shr 8) and 255) - 153) + abs((p and 255) - 255) <= 24) {
+                        cnt++
+                        last = x
+                    }
                 }
             }
             if (cnt > w * 0.4) {
-                if (top < 0) top = y
-                bottom = y
+                if (start < 0) start = y
                 right = max(right, last)
+            } else if (start >= 0) {
+                if (y - start <= 12) bands.add(intArrayOf(start, y - 1, right))
+                start = -1
+                right = -1
             }
         }
+        if (bands.size < 2) return null
+        val top = bands.first()[0]
+        val bottom = bands.last()[1]
         val h = bottom - top
-        if (top < 0 || h < 30) return null
-        return P(right - h * 0.55f, (top + bottom) / 2f)
+        if (h < 30 || h > bmp.height / 2) return null
+        return P(max(bands.first()[2], bands.last()[2]) - h * 0.55f, (top + bottom) / 2f)
     }
 
     fun canvas(bmp: Bitmap): Calib? {
